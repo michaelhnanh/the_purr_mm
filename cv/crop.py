@@ -18,42 +18,42 @@ class Region(NamedTuple):
     bottom: float
 
 
+def region_around(box: Box, frame_width: int, frame_height: int) -> Region:
+    left_px = box.left * frame_width
+    right_px = box.right * frame_width
+    top_px = box.top * frame_height
+    bottom_px = box.bottom * frame_height
+
+    box_width_px = right_px - left_px
+    box_height_px = bottom_px - top_px
+    center_x_px = (left_px + right_px) / 2
+    center_y_px = (top_px + bottom_px) / 2
+
+    height_px = MARGIN * max(box_height_px, box_width_px * CROP_HEIGHT / CROP_WIDTH)
+    width_px = height_px * CROP_WIDTH / CROP_HEIGHT
+
+    return Region(
+        left=(center_x_px - width_px / 2) / frame_width,
+        top=(center_y_px - height_px / 2) / frame_height,
+        right=(center_x_px + width_px / 2) / frame_width,
+        bottom=(center_y_px + height_px / 2) / frame_height,
+    )
+
+
 def crop_person(frame: np.ndarray, box: Box) -> tuple[np.ndarray, Region]:
     frame_height, frame_width = frame.shape[:2]
+    region = region_around(box, frame_width, frame_height)
 
-    center_x = (box.left + box.right) / 2 * frame_width
-    center_y = (box.top + box.bottom) / 2 * frame_height
-    box_width = (box.right - box.left) * frame_width * MARGIN
-    box_height = (box.bottom - box.top) * frame_height * MARGIN
+    left_px = region.left * frame_width
+    top_px = region.top * frame_height
+    height_px = (region.bottom - region.top) * frame_height
+    zoom = CROP_HEIGHT / height_px
 
-    aspect = CROP_WIDTH / CROP_HEIGHT
-    height = max(box_height, box_width / aspect, 1)
-    width = height * aspect
-
-    left = round(center_x - width / 2)
-    top = round(center_y - height / 2)
-    right = left + max(round(width), 1)
-    bottom = top + max(round(height), 1)
-
-    inside_left, inside_right = np.clip([left, right], 0, frame_width)
-    inside_top, inside_bottom = np.clip([top, bottom], 0, frame_height)
-
-    cut = np.zeros((bottom - top, right - left, 3), dtype=frame.dtype)
-    cut[
-        inside_top - top : inside_bottom - top,
-        inside_left - left : inside_right - left,
-    ] = frame[inside_top:inside_bottom, inside_left:inside_right]
-
-    shrinking = cut.shape[0] > CROP_HEIGHT
-    interpolation = cv2.INTER_AREA if shrinking else cv2.INTER_LINEAR
-    crop = cv2.resize(cut, (CROP_WIDTH, CROP_HEIGHT), interpolation=interpolation)
-
-    region = Region(
-        left / frame_width,
-        top / frame_height,
-        right / frame_width,
-        bottom / frame_height,
-    )
+    move_and_zoom = np.array([
+        [zoom, 0, -left_px * zoom],
+        [0, zoom, -top_px * zoom],
+    ])
+    crop = cv2.warpAffine(frame, move_and_zoom, (CROP_WIDTH, CROP_HEIGHT))
     return crop, region
 
 
